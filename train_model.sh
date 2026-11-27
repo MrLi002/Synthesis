@@ -1,30 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 用法: bash train_model_seperate.sh <实验名> [额外 train_model.py 参数]
-#   实验名: base | s1 | s2 | s1s2，结果保存在 train/sep_<实验名>/{flow,synthesis,joint}
+# 用法: bash train_model.sh <实验名> [额外 train_model.py 参数]
+#   实验名: base | s2，结果保存在 train/sep_<实验名>/{flow,synthesis,joint}
+#     base 原始模型；s2 合成阶段改进（blend 输出头 + 遮挡提示 + FlowNet 中间量）
 # 例:
-#   bash train_model_seperate.sh s1s2                                        # 三个阶段一次跑完
-#   JOINT_EPOCHS=0 bash train_model_seperate.sh base                         # 不做联合微调
-#   FLOW_WEIGHTS=train/sep_s1/flow/last.pth bash train_model_seperate.sh s1s2   # 复用 s1 的第一阶段
-#   SYN_WEIGHTS=train/sep_s1s2/synthesis/last.pth bash train_model_seperate.sh s1s2  # 只做联合微调
+#   bash train_model.sh base                                               # 三个阶段一次跑完
+#   bash train_model.sh s2                                                 # 三个阶段一次跑完
+#   JOINT_EPOCHS=0 bash train_model.sh base                                # 不做联合微调
+#   FLOW_WEIGHTS=train/sep_base/flow/last.pth bash train_model.sh s2       # 复用 base 的第一阶段
+#   SYN_WEIGHTS=train/sep_s2/synthesis/last.pth bash train_model.sh s2     # 只做联合微调
+# 断点续训：中断后用同样的命令再运行一次即可。
+#   已有 last.pth 的阶段自动 --resume（已跑完的阶段由 train_model.py 判断后直接跳过），
+#   没有 last.pth 的阶段从头开始。轮数、学习率等设置必须和中断前一致，否则 train_model.py 会报错。
+#   要重训某个阶段（比如换了 FLOW_WEIGHTS），先删除该阶段的目录。
 
 # ================================ 配置区：在这里改 ================================
 dataset="bsergb"
 data_root="/home/yuaobo/桌面/ljh/dataset/3_TRAINING"
 
-# 网络结构选项（会写进 checkpoint，同一个实验的三个阶段必须一致）
-S1_NET=(--flow_rescale consistent --flow_head linear --full_res_refine)   # 第一阶段改进
-S2_NET=(--synth_head blend --occ_cues --flow_aux)                          # 合成阶段改进
-
-# 只在第一阶段使用的训练选项（锚点损失不带进合成和联合微调）
-S1_FLOW=(--anchor_weight 0.1)
+# 合成阶段改进（会写进 checkpoint，同一个实验的三个阶段必须一致）
+S2_NET=(--synth_head blend --occ_cues --flow_aux)
 
 # 所有阶段共用的训练选项
 shared_args=(--skip_bad_frames train --skips 1 3 --voxel_bins 16 --crop_size 256 --batch_size 1 --num_worker 8)
 
 # 轮数和学习率；也可以在命令前用环境变量临时覆盖，例如 JOINT_EPOCHS=0 bash ...
-FLOW_EPOCHS="${FLOW_EPOCHS:-30}"
+FLOW_EPOCHS="${FLOW_EPOCHS:-60}"
 SYN_EPOCHS="${SYN_EPOCHS:-30}"
 JOINT_EPOCHS="${JOINT_EPOCHS:-10}"      # 0 = 不做联合微调
 FLOW_LR="${FLOW_LR:-1e-4}"
@@ -36,35 +38,31 @@ FLOW_WEIGHTS="${FLOW_WEIGHTS:-}"   # 设置后跳过第一阶段
 SYN_WEIGHTS="${SYN_WEIGHTS:-}"     # 设置后跳过第一、二阶段
 
 if [ "$#" -lt 1 ]; then
-  echo 'Usage: bash train_model_seperate.sh <base|s1|s2|s1s2> [extra train_model.py arguments]' >&2
+  echo 'Usage: bash train_model.sh <base|s2> [extra train_model.py arguments]' >&2
   exit 1
 fi
 exp="$1"
 shift
+extra=("$@")
+
+# 这些参数由脚本按阶段设置；放在额外参数里会覆盖每个阶段（argparse 取最后一次）
+for arg in "${extra[@]}"; do
+  case "$arg" in
+    --stage|--stage=*|--epoch|--epoch=*|--lr|--lr=*|--save_dir|--save_dir=*|\
+    --weights_path|--weights_path=*|--resume|--resume=*)
+      echo "额外参数里不能有 ${arg%%=*}：它由脚本按阶段设置（续训直接重新运行同样的命令）" >&2
+      exit 1 ;;
+  esac
+done
 
 net_args=()
-flow_args=()
 case "$exp" in
   base) ;;
-  s1)   net_args=("${S1_NET[@]}");                 flow_args=("${S1_FLOW[@]}") ;;
   s2)   net_args=("${S2_NET[@]}") ;;
-  s1s2) net_args=("${S1_NET[@]}" "${S2_NET[@]}");  flow_args=("${S1_FLOW[@]}") ;;
-  *)    echo "Unknown experiment '$exp'; choose base, s1, s2 or s1s2" >&2; exit 1 ;;
+  *)    echo "Unknown experiment '$exp'; choose base or s2" >&2; exit 1 ;;
 esac
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-
-# s1/s1s2 需要第一阶段改进的参数；当前代码没有实现时立即退出，避免第一阶段才报 unrecognized arguments
-case "$exp" in
-  s1|s1s2)
-    help_text="$(python train_model.py --help)"
-    for opt in --flow_rescale --flow_head --full_res_refine --anchor_weight; do
-      if ! grep -q -- "$opt" <<< "$help_text"; then
-        echo "train_model.py 不支持 $opt：这份代码没有第一阶段改进，只能运行 base 或 s2" >&2
-        exit 1
-      fi
-    done ;;
-esac
 
 save_dir="train/sep_$exp"
 flow_dir="$save_dir/flow"
@@ -72,28 +70,31 @@ syn_dir="$save_dir/synthesis"
 joint_dir="$save_dir/joint"
 common=(--dataset "$dataset" --data_root "$data_root" "${shared_args[@]}" "${net_args[@]}")
 
-# 防止误把已有结果从头覆盖；中断的阶段请用 train_model.py --resume 续训
-new_stage_dir() {
-  if [ -e "$1/last.pth" ]; then
-    echo "$1/last.pth already exists: use FLOW_WEIGHTS/SYN_WEIGHTS to skip finished stages, or --resume" >&2
-    exit 1
+# 运行一个阶段：$1 目录，$2 初始化权重（第一阶段为空），其余为该阶段的 train_model.py 参数
+# 目录里已有 last.pth 就续训（不会从头覆盖）；已跑完时 train_model.py 打印 already completed 后返回
+run_stage() {
+  local dir="$1" init="$2"
+  shift 2
+  local start=()
+  if [ -e "$dir/last.pth" ]; then
+    echo "   $dir/last.pth exists -> --resume"
+    start=(--resume "$dir/last.pth")
+  elif [ -n "$init" ]; then
+    start=(--weights_path "$init")
   fi
-  mkdir -p "$1"
+  mkdir -p "$dir"
+  python train_model.py "$@" "${start[@]}" --save_dir "$dir" "${extra[@]}" 2>&1 | tee -a "$dir/train.log"
 }
 
 echo "== Experiment $exp -> $save_dir"
 echo "   network options: ${net_args[*]:-(original model)}"
-echo "   stage-1 only:    ${flow_args[*]:-(none)}"
-echo "   extra arguments: ${*:-(none)}"
+echo "   extra arguments: ${extra[*]:-(none)}"
 
 if [ -z "$SYN_WEIGHTS" ]; then
   # ---------- 第一阶段：只训 FlowNet ----------
   if [ -z "$FLOW_WEIGHTS" ]; then
-    new_stage_dir "$flow_dir"
     echo "== Stage 1: flow | $FLOW_EPOCHS epochs | lr $FLOW_LR -> 1e-7 | $flow_dir"
-    python train_model.py "${common[@]}" "${flow_args[@]}" \
-      --stage flow --epoch "$FLOW_EPOCHS" --lr "$FLOW_LR" \
-      --save_dir "$flow_dir" "$@" 2>&1 | tee -a "$flow_dir/train.log"
+    run_stage "$flow_dir" "" "${common[@]}" --stage flow --epoch "$FLOW_EPOCHS" --lr "$FLOW_LR"
     FLOW_WEIGHTS="$flow_dir/last.pth"
   fi
   if [ ! -f "$FLOW_WEIGHTS" ]; then
@@ -102,12 +103,8 @@ if [ -z "$SYN_WEIGHTS" ]; then
   fi
 
   # ---------- 第二阶段：冻结 FlowNet，只训合成网络 ----------
-  new_stage_dir "$syn_dir"
   echo "== Stage 2: synthesis | $SYN_EPOCHS epochs | lr $SYN_LR -> 1e-7 | from $FLOW_WEIGHTS | $syn_dir"
-  python train_model.py "${common[@]}" \
-    --stage synthesis --epoch "$SYN_EPOCHS" --lr "$SYN_LR" \
-    --weights_path "$FLOW_WEIGHTS" \
-    --save_dir "$syn_dir" "$@" 2>&1 | tee -a "$syn_dir/train.log"
+  run_stage "$syn_dir" "$FLOW_WEIGHTS" "${common[@]}" --stage synthesis --epoch "$SYN_EPOCHS" --lr "$SYN_LR"
   SYN_WEIGHTS="$syn_dir/last.pth"
   final="$SYN_WEIGHTS"
 elif [ "$JOINT_EPOCHS" -le 0 ]; then
@@ -121,12 +118,8 @@ if [ "$JOINT_EPOCHS" -gt 0 ]; then
     echo "Stage-2 checkpoint not found: $SYN_WEIGHTS" >&2
     exit 1
   fi
-  new_stage_dir "$joint_dir"
   echo "== Stage 3: joint | $JOINT_EPOCHS epochs | lr $JOINT_LR -> 1e-7 | from $SYN_WEIGHTS | $joint_dir"
-  python train_model.py "${common[@]}" \
-    --stage joint --epoch "$JOINT_EPOCHS" --lr "$JOINT_LR" \
-    --weights_path "$SYN_WEIGHTS" \
-    --save_dir "$joint_dir" "$@" 2>&1 | tee -a "$joint_dir/train.log"
+  run_stage "$joint_dir" "$SYN_WEIGHTS" "${common[@]}" --stage joint --epoch "$JOINT_EPOCHS" --lr "$JOINT_LR"
   final="$joint_dir/last.pth"
 fi
 
