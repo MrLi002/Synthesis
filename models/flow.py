@@ -16,53 +16,71 @@ def conv(in_planes, out_planes, kernel_size=3, stride=1, dilation=1, isReLU=True
     else:
         return nn.Sequential(nn.Conv2d(in_planes, out_planes, kernel_size=kernel_size, stride=stride, dilation=dilation, padding=(kernel_size - 1) * dilation // 2, bias=True))
 
-class encoder_event_flow(nn.Module):
+# class encoder_event_flow(nn.Module):
+#
+#     def __init__(self, num_chs):
+#         super(encoder_event_flow, self).__init__()
+#         self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=1)
+#         self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=1)
+#         self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=2)
+#         self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=2)
+#
+#     def forward(self, im):
+#         x = self.conv1(im)
+#         c11 = self.conv2(x)
+#         c12 = self.conv3(c11)
+#         c13 = self.conv4(c12)
+#         return (c11, c12, c13)
+#
+# class encoder_event_for_image_flow(nn.Module):
+#
+#     def __init__(self, num_chs):
+#         super(encoder_event_for_image_flow, self).__init__()
+#         self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=1)
+#         self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=2)
+#         self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=2)
+#         self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=2)
+#
+#     def forward(self, im):
+#         x = self.conv1(im)
+#         c11 = self.conv2(x)
+#         c12 = self.conv3(c11)
+#         c13 = self.conv4(c12)
+#         return (c11, c12, c13)
+#
+# class encoder_image_for_image_flow(nn.Module):
+#
+#     def __init__(self, num_chs):
+#         super(encoder_image_for_image_flow, self).__init__()
+#         self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=1)
+#         self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=2)
+#         self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=2)
+#         self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=2)
+#
+#     def forward(self, image):
+#         x = self.conv1(image)
+#         f1 = self.conv2(x)
+#         f2 = self.conv3(f1)
+#         f3 = self.conv4(f2)
+#         return (f1, f2, f3)
 
-    def __init__(self, num_chs):
-        super(encoder_event_flow, self).__init__()
-        self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=1)
-        self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=1)
-        self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=2)
-        self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=2)
+class PyramidEncoder(nn.Module):
+    """4 个 conv_resblock_one，返回后 3 层的输出（从细到粗）；strides 决定每层是否下采样。"""
 
-    def forward(self, im):
-        x = self.conv1(im)
-        c11 = self.conv2(x)
-        c12 = self.conv3(c11)
-        c13 = self.conv4(c12)
-        return (c11, c12, c13)
+    def __init__(self, num_chs, strides=(1, 2, 2, 2)):
+        super().__init__()
+        # 属性名保持 conv1..conv4，state_dict 的键和原来完全一样
+        self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=strides[0])
+        self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=strides[1])
+        self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=strides[2])
+        self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=strides[3])
 
-class encoder_event_for_image_flow(nn.Module):
-
-    def __init__(self, num_chs):
-        super(encoder_event_for_image_flow, self).__init__()
-        self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=1)
-        self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=2)
-        self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=2)
-        self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=2)
-
-    def forward(self, im):
-        x = self.conv1(im)
-        c11 = self.conv2(x)
-        c12 = self.conv3(c11)
-        c13 = self.conv4(c12)
-        return (c11, c12, c13)
-
-class encoder_image_for_image_flow(nn.Module):
-
-    def __init__(self, num_chs):
-        super(encoder_image_for_image_flow, self).__init__()
-        self.conv1 = conv_resblock_one(num_chs[0], num_chs[1], stride=1)
-        self.conv2 = conv_resblock_one(num_chs[1], num_chs[2], stride=2)
-        self.conv3 = conv_resblock_one(num_chs[2], num_chs[3], stride=2)
-        self.conv4 = conv_resblock_one(num_chs[3], num_chs[4], stride=2)
-
-    def forward(self, image):
-        x = self.conv1(image)
+    def forward(self, x):
+        x = self.conv1(x)
         f1 = self.conv2(x)
         f2 = self.conv3(f1)
         f3 = self.conv4(f2)
-        return (f1, f2, f3)
+        return f1, f2, f3
 
 def upsample2d(inputs, target_as, mode='bilinear'):
     _, _, h, w = target_as.size()
@@ -158,9 +176,12 @@ class FlowNet(nn.Module):
         num_chs_frame = [3, 16, 32, 64, 96]
         num_chs_event = [num_bins, 16, 32, 64, 128]
         num_chs_event_image = [num_bins, 16, 16, 32, 64]
-        self.encoder_event = encoder_event_flow(num_chs_event)
-        self.encoder_image_flow = encoder_image_for_image_flow(num_chs_frame)
-        self.encoder_image_flow_event = encoder_event_for_image_flow(num_chs_event_image)
+        # self.encoder_event = encoder_event_flow(num_chs_event)
+        # self.encoder_image_flow = encoder_image_for_image_flow(num_chs_frame)
+        # self.encoder_image_flow_event = encoder_event_for_image_flow(num_chs_event_image)
+        self.encoder_event = PyramidEncoder(num_chs_event, strides=(1, 1, 2, 2))  # 事件光流：H, H/2, H/4
+        self.encoder_image_flow = PyramidEncoder(num_chs_frame)  # 端点图像：H/2, H/4, H/8
+        self.encoder_image_flow_event = PyramidEncoder(num_chs_event_image)  # 锚点用事件：H/2, H/4, H/8
         self.leakyRELU = nn.LeakyReLU(0.1)
         self.corr = LocalCorrelation(md)
         nd = (2 * md + 1) ** 2
