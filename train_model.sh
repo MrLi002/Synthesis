@@ -27,7 +27,7 @@ shared_args=(--skip_bad_frames train --skips 1 3 --voxel_bins 16 --crop_size 256
 
 # 轮数和学习率；也可以在命令前用环境变量临时覆盖，例如 JOINT_EPOCHS=0 bash ...
 FLOW_EPOCHS="${FLOW_EPOCHS:-60}"
-SYN_EPOCHS="${SYN_EPOCHS:-30}"
+SYN_EPOCHS="${SYN_EPOCHS:-40}"
 JOINT_EPOCHS="${JOINT_EPOCHS:-10}"      # 0 = 不做联合微调
 FLOW_LR="${FLOW_LR:-1e-4}"
 SYN_LR="${SYN_LR:-1e-4}"
