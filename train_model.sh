@@ -14,8 +14,8 @@ python train_model.py \
   --dataset "$dataset" \
   --data_root "$data_root" \
   --stage two_stage \
-  --epoch 301 \
-  --flow_epochs 101 \
+  --epoch 101 \
+  --flow_epochs 61 \
   --lr 1e-4 \
   --voxel_bins 16 \
   --crop_size 256 \

@@ -85,10 +85,10 @@ def train(args):
         resume = read_checkpoint(args.resume)
         if checkpoint_network_config(resume) != network_config(args):
             raise ValueError('Resume network_config differs (voxel_bins, warp_mode, synth_head, occ_cues or flow_aux)')
-        previous = resume['args']
+        previous = {'skip_bad_frames': 'none', **resume['args']}
         stable = ('dataset','data_root','stage','flow_epochs','batch_size','skips','crop_size','coordinate_scale',
                   'image_fps','time_origin','seed','all_train_targets','max_steps_per_epoch',
-                  'lr','eta_min','smoothness_weight','flow_loss_weight','grad_clip','amp')
+                  'lr','eta_min','smoothness_weight','flow_loss_weight','grad_clip','amp','skip_bad_frames')
         for key in stable:
             if previous.get(key) != vars(args).get(key):
                 raise ValueError(f'Resume argument {key} differs; use --weights_path for a new experiment')

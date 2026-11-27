@@ -28,6 +28,8 @@ def add_data_arguments(parser):
     parser.add_argument('--image_fps', type=float, default=240.0)
     parser.add_argument('--time_origin', type=float, default=0.0)
     parser.add_argument('--eval_stride', type=int, default=0, help='0 uses disjoint frame intervals as CBMNet; positive uses fixed start stride')
+    parser.add_argument('--skip_bad_frames', choices=('none', 'train', 'all'), default='none',
+                        help='BS-ERGB: exclude windows touching OF-AF-listed frames')
     parser.add_argument('--seed', type=int, default=1234)
     parser.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     parser.add_argument('--warp_mode', choices=('legacy','consistent'), default='legacy',

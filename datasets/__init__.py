@@ -36,4 +36,7 @@ def get_dataset(args, split='train', root=None):
                   eval_stride=getattr(args, 'eval_stride', 0))
     if args.dataset == 'gopro':
         kwargs.update(image_fps=args.image_fps, time_origin=args.time_origin)
+    if args.dataset == 'bsergb':
+        mode = getattr(args, 'skip_bad_frames', 'none')
+        kwargs['skip_bad_frames'] = mode == 'all' or (mode == 'train' and split == 'train')
     return cls(selected, **kwargs)

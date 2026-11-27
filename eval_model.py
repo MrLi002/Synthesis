@@ -59,6 +59,8 @@ def main():
                        scene_counts=scene_counts)
     metrics.update(dataset=args.dataset, split=args.split, checkpoint=str(Path(args.checkpoint).resolve()),
                    **network_config(args), **padding_config(args), eval_stride=args.eval_stride,
+                   skip_bad_frames=args.skip_bad_frames, dropped_windows=dataset.dropped_windows,
+                   dropped_frames=dataset.dropped_samples,
                    partial=bool(args.max_samples and metrics['count'] < len(dataset)))
     metrics_path = save_dir/'metrics.json'
     metrics_path.write_text(json.dumps(metrics, indent=2, ensure_ascii=False))

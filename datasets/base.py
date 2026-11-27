@@ -41,7 +41,7 @@ def discover_scenes(root, image_folder, event_folder, boundary_builder):
 
 class InterpolationDataset(Dataset):
     def __init__(self, scenes, skips, training, crop_size=256, voxel_bins=16,
-                 coordinate_scale=1.0, seed=1234, all_targets=False, eval_stride=0):
+                 coordinate_scale=1.0, seed=1234, all_targets=False, eval_stride=0, bad_frames=None):
         self.scenes = scenes
         self.training = training
         self.crop_size = crop_size
@@ -53,12 +53,23 @@ class InterpolationDataset(Dataset):
             raise ValueError('skips must be unique positive skipped-frame counts')
         self.all_targets = all_targets or not training
         self.groups, self.cumulative = [], [0]
+        bad_frames = bad_frames or {}
+        self.dropped_windows = 0
+        self.dropped_samples = 0
         for scene_idx, scene in enumerate(scenes):
+            excluded = set(bad_frames.get(scene.name, ()))
             for skip in self.skips:
                 gap = skip + 1
                 stride = 1 if training else (eval_stride or gap)
                 starts = range(0, len(scene.images)-gap, stride)
-                count = len(starts) * (skip if self.all_targets else 1)
+                targets_per_window = skip if self.all_targets else 1
+                if excluded:
+                    kept = [s for s in starts if excluded.isdisjoint(range(s, s + gap + 1))]
+                    dropped = len(starts) - len(kept)
+                    self.dropped_windows += dropped
+                    self.dropped_samples += dropped * targets_per_window
+                    starts = kept
+                count = len(starts) * targets_per_window
                 if count:
                     self.groups.append((scene_idx, skip, starts))
                     self.cumulative.append(self.cumulative[-1]+count)
