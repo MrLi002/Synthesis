@@ -1,0 +1,6 @@
+# Install a torch build matching your GPU/driver before installing this file.
+torch>=2.4,<3
+numpy>=1.26,<3
+Pillow>=10
+tqdm>=4.66
+scikit-image>=0.22

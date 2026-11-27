@@ -1,0 +1,19 @@
+{
+  "model": "CBMNet-Large only",
+  "cbmnet": {
+    "repository": "https://github.com/intelpro/CBMNet",
+    "commit": "248405c313ce29f87ad42873df46792c76f55d1a",
+    "network_source": "models/final_models/ours_large.py"
+  },
+  "ofaf_reference": {
+    "repository": "https://github.com/Sudadaaaa/OF-AF",
+    "commit": "f7791a6aad64cec8af37f0fb5d90002ace1a1a87",
+    "scope": "project organization, training entry naming and raw dataset layout"
+  },
+  "default_voxel_bins": 16,
+  "default_warp_mode": "legacy",
+  "registered_parameters_source_large": 22234622,
+  "registered_parameters_simplified_large": 21128018,
+  "ignored_source_weight_prefixes": ["conv_list.", "flownet.corr_refinement.3."],
+  "weights_included": false
+}

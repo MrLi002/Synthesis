@@ -1,0 +1,39 @@
+from pathlib import Path
+from .bsergb import BSERGBDataset
+from .gopro import GOPRODataset
+
+
+def resolve_root(root, dataset, split):
+    """Accept either a dataset root or an explicit split/scene folder."""
+    root = Path(root).expanduser().resolve()
+    names = {'bsergb': {'train':'3_TRAINING','val':'2_VALIDATION','test':'1_TEST'},
+             'gopro': {'train':'train','val':'val','test':'test'}}
+    candidate = root/names[dataset][split]
+    selected = candidate if candidate.is_dir() else root
+    if not selected.is_dir():
+        raise FileNotFoundError(selected)
+    # Prevent accidentally passing a known validation/test folder for training.
+    if split == 'train' and selected.name in ('1_TEST', '2_VALIDATION', 'test', 'val', 'validation'):
+        raise ValueError(f'Training root points to a validation/test folder: {selected}')
+    if split != 'train' and selected == root and not (root/'images').is_dir() and not (root/'imgs').is_dir():
+        if any((root/name).is_dir() for name in names[dataset].values()):
+            raise FileNotFoundError(f'Missing {split} split {candidate}; pass an explicit separate --val_root/--test_root')
+    return selected
+
+
+def get_dataset(args, split='train', root=None):
+    if root is None:
+        root = args.data_root
+    selected = resolve_root(root, args.dataset, split)
+    cls = BSERGBDataset if args.dataset == 'bsergb' else GOPRODataset
+    skips = args.skips or ([1,3] if args.dataset == 'bsergb' else [7,15,23,31])
+    coordinate_scale = args.coordinate_scale
+    if coordinate_scale is None:
+        coordinate_scale = 32.0 if args.dataset == 'bsergb' else 1.0
+    kwargs = dict(skips=skips, training=split == 'train', crop_size=args.crop_size,
+                  voxel_bins=args.voxel_bins, coordinate_scale=coordinate_scale,
+                  seed=args.seed, all_targets=getattr(args, 'all_train_targets', False),
+                  eval_stride=getattr(args, 'eval_stride', 0))
+    if args.dataset == 'gopro':
+        kwargs.update(image_fps=args.image_fps, time_origin=args.time_origin)
+    return cls(selected, **kwargs)
