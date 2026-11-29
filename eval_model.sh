@@ -7,10 +7,11 @@ set -euo pipefail
 #     train/sep_s2/synthesis/epoch29.pth -> sep_s2_synthesis_epoch29
 #   BAD_FRAMES=all 时结果名末尾加 _nobad。
 # 例:
-#   bash eval_model.sh train/sep_s2/joint/last.pth                       # 去掉 OF-AF 坏帧（默认）
-#   BAD_FRAMES=none bash eval_model.sh train/sep_s2/joint/last.pth       # 不去坏帧
-#   SAVE_PRED=0 bash eval_model.sh train/sep_s2/joint/last.pth           # 不保存预测图
-#   bash eval_model.sh /path/to/CBMNet-Large-Simple/train/bsergb_large/last.pth master   # 指定结果名
+#   bash eval_model.sh train/sep_s2/joint/last.pth                                                              # 去掉 OF-AF 坏帧（默认）
+#   bash eval_model.sh train/sep_s2/joint/last.pth "sep_s2_joint_$(date +%Y%m%d_%H%M%S)"                        # 将当前测试日志保存到时间戳命名的文件夹，保留之前的测试日志
+#   BAD_FRAMES=none bash eval_model.sh train/sep_s2/joint/last.pth                                              # 不去坏帧
+#   SAVE_PRED=0 bash eval_model.sh train/sep_s2/joint/last.pth                                                  # 不保存预测图
+#   bash eval_model.sh /path/to/CBMNet-Large-Simple/train/bsergb_large/last.pth master                          # 指定结果名
 #   bash eval_model.sh train/sep_s2/joint/last.pth diag_basket08 --data_root /path/1_TEST/basket_08
 #     传额外参数时必须指定结果名，避免覆盖或误用完整测试的结果
 
