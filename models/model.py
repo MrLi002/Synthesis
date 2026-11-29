@@ -137,6 +137,17 @@ class MyModel(nn.Module):
                 warps.append((w0, w1, valid0, valid1))
             hint = []
             # 拼提示图 h_s
+            '''
+            hint 是循环里当前尺度的临时列表。内容包括valid0、valid1、disagreement 和池化后的 density0、density1，对齐到当前尺度的 anchor、conf、fuse。
+            valid0             左侧采样有效性
+            valid1             右侧采样有效性
+            disagreement       两侧都有效时的变形 RGB 差异
+            density0           0→t 的事件活动强度
+            density1           t→1 的事件活动强度
+            anchor             目标时刻锚点特征
+            conf               左右方向的局部匹配峰值
+            fuse               左右方向的事件流融合权重
+            '''
             if self.occ_cues:
                 # 差异图： 两张变形图在 RGB 上的平均绝对差，再乘 v0·v1，只在两侧都有效的地方保留。两张变形图对不上，通常说明这里有遮挡或者光流出错。
                 disagreement = (w0 - w1).abs().mean(1, keepdim=True) * valid0 * valid1
