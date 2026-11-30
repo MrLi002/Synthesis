@@ -2,36 +2,53 @@
 set -euo pipefail
 
 # 用法: bash eval_model.sh <checkpoint> [结果名] [额外测试参数]
-#   结果保存在 eval/<结果名>/<协议>/。结果名默认由 checkpoint 路径生成：
+#   BS-ERGB 结果保存在 eval/<结果名>/<协议>/，其他数据集保存在 eval/<数据集>/<结果名>/<协议>/。
+#   结果名默认由 checkpoint 路径生成：
 #     train/sep_s2/joint/last.pth       -> sep_s2_joint
 #     train/sep_s2/synthesis/epoch29.pth -> sep_s2_synthesis_epoch29
 #   BAD_FRAMES=all 时结果名末尾加 _nobad。
 # 例:
 #   bash eval_model.sh train/sep_s2/joint/last.pth                                                              # 去掉 OF-AF 坏帧（默认）
 #   bash eval_model.sh train/sep_s2/joint/last.pth "sep_s2_joint_$(date +%Y%m%d_%H%M%S)"                        # 将当前测试日志保存到时间戳命名的文件夹，保留之前的测试日志
+#   bash eval_model.sh train/sep_s2/synthesis/last.pth "sep_s2_synthesis_$(date +%Y%m%d_%H%M%S)"                        # 将当前测试日志保存到时间戳命名的文件夹，保留之前的测试日志
 #   BAD_FRAMES=none bash eval_model.sh train/sep_s2/joint/last.pth                                              # 不去坏帧
 #   SAVE_PRED=0 bash eval_model.sh train/sep_s2/joint/last.pth                                                  # 不保存预测图
 #   bash eval_model.sh /path/to/CBMNet-Large-Simple/train/bsergb_large/last.pth master                          # 指定结果名
 #   bash eval_model.sh train/sep_s2/joint/last.pth diag_basket08 --data_root /path/1_TEST/basket_08
 #     传额外参数时必须指定结果名，避免覆盖或误用完整测试的结果
+#     bash eval_model.sh train/epoch29.pth "sep_s2_synthesis_$(date +%Y%m%d_%H%M%S)"
 
 # ================================ 配置区：在这里改 ================================
+dataset="bsergb"  # bsergb | gopro | hsergb（需先注册 HS-ERGB 数据集）
 data_root="/home/yuaobo/桌面/ljh/dataset/1_TEST"
 # 所有模型统一的测试补边方式；要复现旧的补黑方式，改成 pad_args=()
 pad_args=(--pad_mode replicate --ignore_padding_validity)
 num_worker=8
 
-# 密集协议：名称 skip eval_stride
-#   skip1 每次挪 1 帧，除首尾外每一帧都被测试一次
-#   skip3 每次挪 3 帧，相邻窗口的测试帧首尾相接，每一帧最多测试一次（末尾最多漏 2 帧）
-all_protocols=(
-  "dense_skip1 1 1"
-  "dense_skip3 3 3"
-)
-
-BAD_FRAMES="${BAD_FRAMES:-all}"   # all = 去掉 OF-AF 坏帧，结果名加 _nobad；none = 不去坏帧
 SAVE_PRED="${SAVE_PRED:-1}"        # 1 = 保存预测图（用于逐帧对比和出图）；0 = 不保存
 # =================================================================================
+
+# 密集协议：名称 skip eval_stride。步长等于 skip，让相邻窗口的目标帧首尾相接。
+output_base="eval/$dataset"
+default_bad_frames=none
+case "$dataset" in
+  bsergb)
+    all_protocols=("dense_skip1 1 1" "dense_skip3 3 3")
+    default_bad_frames=all
+    output_base="eval"
+    ;;
+  gopro)
+    all_protocols=("dense_skip7 7 7" "dense_skip15 15 15")
+    ;;
+  hsergb)
+    all_protocols=("dense_skip5 5 5" "dense_skip7 7 7")
+    ;;
+  *)
+    echo "未知数据集 '$dataset'，请在配置区选择 bsergb、gopro 或 hsergb" >&2
+    exit 1
+    ;;
+esac
+BAD_FRAMES="${BAD_FRAMES:-$default_bad_frames}"
 
 if [ "$#" -lt 1 ]; then
   echo '用法: bash eval_model.sh <checkpoint> [结果名] [额外测试参数]' >&2
@@ -73,7 +90,7 @@ for arg in "$@"; do
   esac
 done
 if [ "$#" -gt 0 ] && [ "$explicit_name" = 0 ]; then
-  echo "传了额外参数（$*）时请指定结果名，避免覆盖或误用 eval/$name 下的完整测试结果" >&2
+  echo "传了额外参数（$*）时请指定结果名，避免覆盖或误用 $output_base/$name 下的完整测试结果" >&2
   exit 1
 fi
 
@@ -81,9 +98,9 @@ pred_args=()
 [ "$SAVE_PRED" = "1" ] && pred_args=(--save_pred)
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-out_root="eval/$name"
+out_root="$output_base/$name"
 echo "== Checkpoint $checkpoint"
-echo "   results -> $out_root | bad frames: $BAD_FRAMES | save predictions: $SAVE_PRED"
+echo "   dataset: $dataset | results -> $out_root | bad frames: $BAD_FRAMES | save predictions: $SAVE_PRED"
 
 # 当前代码不认识的网络选项（如第一阶段改进）会被测试入口忽略，导致静默地用错网络；这里直接拒绝
 python - "$checkpoint" <<'PY'
@@ -101,11 +118,12 @@ PY
 
 # 已有结果完整、且来自同一个 checkpoint 和相同协议时才跳过
 complete() {   # $1 metrics.json, $2 eval_stride
-  [ -f "$1" ] && python - "$1" "$checkpoint" "$BAD_FRAMES" "$2" <<'PY'
+  [ -f "$1" ] && python - "$1" "$checkpoint" "$BAD_FRAMES" "$2" "$dataset" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
 ok = (m.get('partial') is False and m.get('checkpoint') == sys.argv[2]
-      and m.get('skip_bad_frames') == sys.argv[3] and str(m.get('eval_stride')) == sys.argv[4])
+      and m.get('skip_bad_frames') == sys.argv[3] and str(m.get('eval_stride')) == sys.argv[4]
+      and m.get('dataset') == sys.argv[5])
 sys.exit(0 if ok else 1)
 PY
 }
@@ -122,8 +140,8 @@ for entry in "${all_protocols[@]}"; do
   fi
   mkdir -p "$run_dir"
   echo "== $protocol | skip $skip | eval_stride $stride -> $run_dir"
-  python bsergb_eval.py \
-    --dataset bsergb \
+  python eval_model.py \
+    --dataset "$dataset" \
     --data_root "$data_root" \
     --checkpoint "$checkpoint" \
     --skips "$skip" \
