@@ -25,6 +25,22 @@ def resolve_root(root, dataset, split):
 def get_dataset(args, split='train', root=None):
     if root is None:
         root = args.data_root
+
+    if args.dataset == 'hsergb':
+        if split != 'test':
+            raise ValueError('HS-ERGB is configured for testing only')
+
+        coordinate_scale = args.coordinate_scale
+        if coordinate_scale is None:
+            coordinate_scale = 1
+
+        return HSERGBDataset(
+            root,
+            skips=args.skips or (5, 7),
+            coordinate_scale=coordinate_scale,
+            voxel_bins=args.voxel_bins,
+            eval_stride=args.eval_stride,
+        )
     selected = resolve_root(root, args.dataset, split)
     cls = BSERGBDataset if args.dataset == 'bsergb' else GOPRODataset
     skips = args.skips or ([1,3] if args.dataset == 'bsergb' else [7,15,23,31])
@@ -40,14 +56,4 @@ def get_dataset(args, split='train', root=None):
     if args.dataset == 'bsergb':
         mode = getattr(args, 'skip_bad_frames', 'none')
         kwargs['skip_bad_frames'] = mode == 'all' or (mode == 'train' and split == 'train')
-    if args.dataset == "hsergb":
-        if split != "test":
-            raise ValueError("HS-ERGB is configured for testing only")
-        return HSERGBDataset(
-            root,
-            skips=args.skips or (5, 7),
-            coordinate_scale=1 if args.coordinate_scale is None else args.coordinate_scale,
-            voxel_bins=args.voxel_bins,
-            eval_stride=args.eval_stride,
-        )
     return cls(selected, **kwargs)
