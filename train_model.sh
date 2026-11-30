@@ -5,8 +5,9 @@ set -euo pipefail
 #   实验名: base | s2，结果保存在 train/sep_<实验名>/{flow,synthesis,joint}
 #     base 原始模型；s2 合成阶段改进（blend 输出头 + 遮挡提示 + FlowNet 中间量）
 # 例:
-#   bash train_model.sh base                                               # 三个阶段一次跑完
-#   bash train_model.sh s2                                                 # 三个阶段一次跑完
+#   bash train_model.sh base                                               # 基础，三个阶段一次跑完
+#   bash train_model.sh s2                                                 # 改进，三个阶段一次跑完
+#   FLOW_WEIGHTS=train/sep_s2_gopro/flow/last.pth JOINT_EPOCHS=0 bash train_model.sh s2                                                 # 用第一阶段最近一次完整保存的 flow/last.pth，就能跳过剩余的光流训练，直接进入第二阶段。
 #   JOINT_EPOCHS=0 bash train_model.sh base                                # 不做联合微调
 #   FLOW_WEIGHTS=train/sep_base/flow/last.pth bash train_model.sh s2       # 复用 base 的第一阶段
 #   SYN_WEIGHTS=train/sep_s2/synthesis/last.pth bash train_model.sh s2     # 只做联合微调
@@ -64,7 +65,7 @@ esac
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-save_dir="train/sep_$exp"
+save_dir="train/sep_${exp}_${dataset}"
 flow_dir="$save_dir/flow"
 syn_dir="$save_dir/synthesis"
 joint_dir="$save_dir/joint"

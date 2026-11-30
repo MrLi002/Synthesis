@@ -1,6 +1,7 @@
 from pathlib import Path
 from .bsergb import BSERGBDataset
 from .gopro import GOPRODataset
+from .hsergb import HSERGBDataset
 
 
 def resolve_root(root, dataset, split):
@@ -39,4 +40,14 @@ def get_dataset(args, split='train', root=None):
     if args.dataset == 'bsergb':
         mode = getattr(args, 'skip_bad_frames', 'none')
         kwargs['skip_bad_frames'] = mode == 'all' or (mode == 'train' and split == 'train')
+    if args.dataset == "hsergb":
+        if split != "test":
+            raise ValueError("HS-ERGB is configured for testing only")
+        return HSERGBDataset(
+            root,
+            skips=args.skips or (5, 7),
+            coordinate_scale=1 if args.coordinate_scale is None else args.coordinate_scale,
+            voxel_bins=args.voxel_bins,
+            eval_stride=args.eval_stride,
+        )
     return cls(selected, **kwargs)

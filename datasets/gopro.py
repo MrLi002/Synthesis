@@ -3,8 +3,7 @@ from .base import InterpolationDataset, discover_scenes
 
 
 class GOPRODataset(InterpolationDataset):
-    def __init__(self, root, skips=(7,15,23,31), training=True, coordinate_scale=1.0,
-                 image_fps=240.0, time_origin=0.0, **kwargs):
+    def __init__(self, root, skips=(7,15,23,31), training=True, coordinate_scale=1.0, image_fps=240.0, time_origin=0.0, **kwargs):
         if image_fps <= 0:
             raise ValueError('image_fps must be positive')
 
@@ -32,5 +31,5 @@ class GOPRODataset(InterpolationDataset):
                 raise ValueError(f'{scene}: invalid image-to-event interval mapping')
             return idx
 
-        scenes = discover_scenes(root, 'imgs', 'events_clean_8x_v2', boundaries)
+        scenes = discover_scenes(root, 'images', 'events', boundaries)
         super().__init__(scenes, skips, training, coordinate_scale=coordinate_scale, **kwargs)

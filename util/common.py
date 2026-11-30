@@ -17,7 +17,7 @@ def to_device(batch, device):
 
 
 def add_data_arguments(parser):
-    parser.add_argument('--dataset', choices=('bsergb','gopro'), default='bsergb')
+    parser.add_argument('--dataset', choices=('bsergb','gopro','hsergb'), default='bsergb')
     parser.add_argument('--data_root', required=True, help='Dataset root, explicit split folder, or scene folder')
     parser.add_argument('--skips', nargs='+', type=int, help='Skipped GT counts, so frame interval = skip+1')
     parser.add_argument('--voxel_bins', type=int, default=16)
