@@ -7,3 +7,4 @@
 /dataSources/
 /dataSources.local.xml
 /train/
+/re_train_model.sh
