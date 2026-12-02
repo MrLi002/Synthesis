@@ -38,7 +38,7 @@ mkdir -p -- "$warmup_dir" "$synthesis_dir"
 python_bin="${PYTHON:-python}"
 common=(
     --dataset bsergb --data_root "$data_root"
-    --skips 1 3 --skip_bad_frames none
+    --skips 1 3 --skip_bad_frames all
     --voxel_bins 16 --crop_size 256 --batch_size 1 --num_worker 8
     --seed 1234 --warp_mode legacy --eta_min 1e-7
 )
