@@ -5,6 +5,7 @@ set -euo pipefail
 #   默认保存到 eval/<数据集>/<YYYY-MM-DD HH-MM-SS>/skip=<skip>/。
 #   显式指定结果名时可续跑该目录，BAD_FRAMES=all 会在结果名后加 _nobad。
 #   bash eval_model.sh train/epoch29.pth
+#   bash eval_model.sh train/sep_s2/synthesis/last.pth
 #   SAVE_PRED=0 bash eval_model.sh train/epoch29.pth
 #   BAD_FRAMES=none bash eval_model.sh train/epoch29.pth
 #   bash eval_model.sh train/epoch29.pth --data_root /path/1_TEST/basket_08

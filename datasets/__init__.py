@@ -27,19 +27,21 @@ def get_dataset(args, split='train', root=None):
         root = args.data_root
 
     if args.dataset == 'hsergb':
-        if split != 'test':
-            raise ValueError('HS-ERGB is configured for testing only')
-
+        # root 是含 close/ 和 far/ 的 HS-ERGB 根目录；train/val 读 training，test 读 test
         coordinate_scale = args.coordinate_scale
         if coordinate_scale is None:
-            coordinate_scale = 1
-
+            coordinate_scale = 1.0
         return HSERGBDataset(
             root,
+            split=split,
             skips=args.skips or (5, 7),
             coordinate_scale=coordinate_scale,
+            crop_size=args.crop_size,
             voxel_bins=args.voxel_bins,
-            eval_stride=args.eval_stride,
+            seed=args.seed,
+            all_targets=getattr(args, 'all_train_targets', False),
+            eval_stride=getattr(args, 'eval_stride', 0),
+            val_scenes=getattr(args, 'hsergb_val_scenes', None) or (),
         )
     selected = resolve_root(root, args.dataset, split)
     cls = BSERGBDataset if args.dataset == 'bsergb' else GOPRODataset

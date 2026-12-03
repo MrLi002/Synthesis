@@ -24,12 +24,15 @@ def add_data_arguments(parser):
     parser.add_argument('--crop_size', type=int, default=256)
     parser.add_argument('--num_worker', type=int, default=8)
     parser.add_argument('--coordinate_scale', type=float, default=None,
-                        help='Raw x/y divisor; default BS-ERGB=32, GoPro=1; already decoded coordinates use 1')
+                        help='Raw x/y divisor; default BS-ERGB=32, GoPro=1, HS-ERGB=1; already decoded coordinates use 1')
     parser.add_argument('--image_fps', type=float, default=240.0)
     parser.add_argument('--time_origin', type=float, default=0.0)
     parser.add_argument('--eval_stride', type=int, default=0, help='0 uses disjoint frame intervals as CBMNet; positive uses fixed start stride')
     parser.add_argument('--skip_bad_frames', choices=('none', 'train', 'all'), default='none',
                         help='BS-ERGB: exclude windows touching OF-AF-listed frames')
+    parser.add_argument('--hsergb_val_scenes', nargs='+', default=None, metavar='GROUP/SCENE',
+                        help='HS-ERGB: training scenes held out as the val split and removed from train, '
+                             'e.g. close/waving_arms far/lake_09; pass the same list to training and evaluation')
     parser.add_argument('--seed', type=int, default=1234)
     parser.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     parser.add_argument('--warp_mode', choices=('legacy','consistent'), default='legacy',
