@@ -1,19 +1,68 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 用法: bash re_train_model.sh <BS-ERGB 训练目录> [输出目录]
-# bash re_train_model.sh "/mnt/d/Users/cxc/Desktop/LJH/dataset/bs_ergb/3_TRAINING"
-# 用相同参数重跑会从最近一次完整保存的 epoch 续训。
-if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "用法: bash re_train_model.sh <BS-ERGB 训练目录> [输出目录]" >&2
-    exit 2
-fi
+# 用法: bash re_train_model.sh [训练目录] [输出目录]
+#   不带参数时使用配置区的 data_root 和 run_dir；带参数时覆盖它们（兼容原来的用法）。
+# 流程：
+#   第一段  原始模型（direct）：光流 FLOW_EPOCHS 轮 + 原始合成 DIRECT_EPOCHS 轮，
+#           二者共用一条 TOTAL_EPOCHS 轮的余弦学习率，在第 STOP_EPOCH 轮保存后截断。
+#   第二段  改进合成（S2_NET）：从第一段的 epoch<STOP_EPOCH>.pth 开始，SYN_EPOCHS 轮。
+# 例:
+#   bash re_train_model.sh
+#   bash re_train_model.sh "/mnt/d/Users/cxc/Desktop/LJH/dataset/bs_ergb/3_TRAINING" train/bsergb_repro_skipall
+# 断点续训：中断后用同样的命令（同样的输出目录）再运行一次即可。
+#   轮数、学习率、数据选项等必须和中断前一致，否则 train_model.py 会报错；改了设置请换一个输出目录。
 
-if [[ ! -d "$1" ]]; then
-    echo "训练目录不存在: $1" >&2
+# ================================ 配置区：在这里改 ================================
+dataset="bsergb"
+data_root="/mnt/d/Users/cxc/Desktop/LJH/dataset/bs_ergb/3_TRAINING"
+run_dir="train/bsergb_repro"          # 之前用 --skip_bad_frames none 跑过的目录不能续训成 all，请换新目录
+
+#dataset="hsergb"
+#data_root="/mnt/d/Users/cxc/Desktop/LJH/dataset/HSERGB_CVPR_FULL"
+#run_dir="train/hsergb_repro"          # 之前用 --skip_bad_frames none 跑过的目录不能续训成 all，请换新目录
+
+# 两段共用的训练选项
+shared_args=(--skips 1 3 --skip_bad_frames all
+             --voxel_bins 16 --crop_size 256 --batch_size 1 --num_worker 8
+             --seed 1234 --warp_mode legacy --eta_min 1e-7)
+
+# 额外参数，两段都会传入。基线留空；方案 B 的代码里改成 (--anchor_weight 0.1)
+extra_args=()
+
+# 第一段：原始模型
+TOTAL_EPOCHS="${TOTAL_EPOCHS:-301}"    # 余弦学习率的周期（轮）
+FLOW_EPOCHS="${FLOW_EPOCHS:-101}"      # 只训光流的轮数
+DIRECT_EPOCHS="${DIRECT_EPOCHS:-33}"   # 接着训练原始合成（direct）的轮数，之后截断
+WARMUP_LR="${WARMUP_LR:-1e-4}"
+
+# 第二段：改进合成（会写进 checkpoint，续训时必须一致）
+S2_NET=(--synth_head blend --occ_cues --flow_aux)
+SYN_EPOCHS="${SYN_EPOCHS:-30}"
+SYN_LR="${SYN_LR:-6e-5}"               # 约等于第一段余弦曲线在截断处的学习率
+
+python_bin="${PYTHON:-python}"
+# =================================================================================
+
+# ================================ 运行区：一般不用改 ================================
+if [[ $# -gt 2 ]]; then
+    echo "用法: bash re_train_model.sh [训练目录] [输出目录]" >&2
     exit 2
 fi
-data_root="$(realpath -e -- "$1")"
+data_root="${1:-$data_root}"
+run_dir="${2:-$run_dir}"
+
+if [[ ! -d "$data_root" ]]; then
+    echo "训练目录不存在: $data_root" >&2
+    exit 2
+fi
+data_root="$(realpath -e -- "$data_root")"
+
+stop_epoch=$((FLOW_EPOCHS + DIRECT_EPOCHS - 1))
+if (( FLOW_EPOCHS < 1 || DIRECT_EPOCHS < 1 || stop_epoch >= TOTAL_EPOCHS )); then
+    echo "需要 FLOW_EPOCHS ≥ 1、DIRECT_EPOCHS ≥ 1，且 FLOW_EPOCHS + DIRECT_EPOCHS < TOTAL_EPOCHS" >&2
+    exit 2
+fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 if [[ ! -f train_model.py ]]; then
@@ -21,7 +70,6 @@ if [[ ! -f train_model.py ]]; then
     exit 2
 fi
 
-run_dir="${2:-train/bsergb_repro}"
 mkdir -p -- "$run_dir"
 exec 9>"$run_dir/.train.lock"
 if ! flock -n 9; then
@@ -31,26 +79,23 @@ fi
 
 warmup_dir="$run_dir/direct"
 synthesis_dir="$run_dir/synthesis"
-stop_epoch=133
 warmup_checkpoint="$warmup_dir/epoch$stop_epoch.pth"
 mkdir -p -- "$warmup_dir" "$synthesis_dir"
 
-python_bin="${PYTHON:-python}"
-common=(
-    --dataset bsergb --data_root "$data_root"
-    --skips 1 3 --skip_bad_frames all
-    --voxel_bins 16 --crop_size 256 --batch_size 1 --num_worker 8
-    --seed 1234 --warp_mode legacy --eta_min 1e-7
-)
+common=(--dataset "$dataset" --data_root "$data_root" "${shared_args[@]}" "${extra_args[@]}")
+
+echo "== 输出目录: $run_dir"
+echo "   数据: $data_root"
+echo "   额外参数: ${extra_args[*]:-(none)}"
 
 warmup_resume=()
 if [[ -f "$warmup_dir/last.pth" ]]; then
     warmup_resume=(--resume "$warmup_dir/last.pth")
 fi
 
-echo "== 原始模型: 光流 101 轮 + 合成 33 轮，余弦周期 301 轮"
+echo "== 第一段 原始模型: 光流 $FLOW_EPOCHS 轮 + 合成 $DIRECT_EPOCHS 轮，余弦周期 $TOTAL_EPOCHS 轮 | lr $WARMUP_LR | $warmup_dir"
 "$python_bin" -u - "$stop_epoch" "${common[@]}" \
-    --stage two_stage --epoch 301 --flow_epochs 101 --lr 1e-4 \
+    --stage two_stage --epoch "$TOTAL_EPOCHS" --flow_epochs "$FLOW_EPOCHS" --lr "$WARMUP_LR" \
     --synth_head direct --save_every "$((stop_epoch + 1))" \
     --save_dir "$warmup_dir" "${warmup_resume[@]}" \
     <<'PY' 2>&1 | tee -a "$warmup_dir/train.log"
@@ -100,7 +145,7 @@ def run_warmup():
             return
         del resume_state
 
-    # 先完成原有原子保存，再退出当前训练进程。args.epoch 保持 301。
+    # 先完成原有原子保存，再退出当前训练进程。args.epoch 保持 TOTAL_EPOCHS。
     train_model.atomic_save = save_then_stop
     try:
         train_model.train(args)
@@ -111,7 +156,7 @@ def run_warmup():
 
 
 run_warmup()
-print(f"光流 101 轮和原始合成 33 轮已完成: {target}", flush=True)
+print(f"第一段已完成: {target}", flush=True)
 PY
 
 if [[ -f "$synthesis_dir/last.pth" ]]; then
@@ -120,10 +165,10 @@ else
     synthesis_start=(--weights_path "$warmup_checkpoint")
 fi
 
-echo "== 改进合成: blend + occ_cues + flow_aux，30 轮"
+echo "== 第二段 改进合成: ${S2_NET[*]} | $SYN_EPOCHS 轮 | lr $SYN_LR | $synthesis_dir"
 "$python_bin" -u train_model.py "${common[@]}" \
-    --stage synthesis --epoch 30 --lr 6e-5 \
-    --synth_head blend --occ_cues --flow_aux \
+    --stage synthesis --epoch "$SYN_EPOCHS" --lr "$SYN_LR" \
+    "${S2_NET[@]}" \
     --save_dir "$synthesis_dir" "${synthesis_start[@]}" \
     2>&1 | tee -a "$synthesis_dir/train.log"
 
