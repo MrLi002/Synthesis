@@ -17,8 +17,7 @@ OFAF_SKIP_INDS = {
 
 
 class BSERGBDataset(InterpolationDataset):
-    def __init__(self, root, skips=(1, 3), training=True, coordinate_scale=32.0,
-                 skip_bad_frames=False, **kwargs):
+    def __init__(self, root, skips=(1, 3), training=True, coordinate_scale=32.0, skip_bad_frames=False, **kwargs):
         scenes = discover_scenes(root, 'images', 'events', _boundaries)
         bad_frames = {}
         if skip_bad_frames:
@@ -30,8 +29,7 @@ class BSERGBDataset(InterpolationDataset):
                 bad_frames[scene.name] = {
                     png_positions[i] for i in OFAF_SKIP_INDS[scene.name] if i < len(png_positions)
                 }
-        super().__init__(scenes, skips, training, coordinate_scale=coordinate_scale,
-                         bad_frames=bad_frames, **kwargs)
+        super().__init__(scenes, skips, training, coordinate_scale=coordinate_scale, bad_frames=bad_frames, **kwargs)
         if skip_bad_frames:
             print(f'BS-ERGB: excluded {self.dropped_windows} windows '
                   f'({self.dropped_samples} samples) using OF-AF indices', flush=True)

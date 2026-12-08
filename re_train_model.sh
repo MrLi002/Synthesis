@@ -26,7 +26,7 @@ case "$dataset" in
         data_args=(--skips 1 3 --skip_bad_frames all)   # 评估协议 skip 1、3；坏帧只对 BS-ERGB 生效
         ;;
     hsergb)
-        data_root="/mnt/c/LJH/dataset/HSERGB_CVPR_FULL"   # 含 close/ 和 far/ 的根目录
+        data_root="/mnt/d/Users/cxc/Desktop/LJH/dataset/HSERGB_CVPR_FULL"   # 含 close/ 和 far/ 的根目录
         run_dir="train/hsergb_repro"
         data_args=(--skips 5 7)                # 评估协议 skip 5、7
         ;;
