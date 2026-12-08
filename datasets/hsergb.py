@@ -5,7 +5,9 @@ Layout:
   <root>/{close,far}/test/<scene>/{images_corrected,events_aligned}
 
 images_corrected holds the frames (any zero-padded name width) and timestamp.txt;
-events_aligned holds one .npz per frame interval (file i covers frames i -> i+1).
+some scenes hold more images than timestamps: timestamp.txt is authoritative and the
+extra images are ignored. events_aligned holds one .npz per frame interval
+(file i covers frames i -> i+1).
 HS-ERGB has no validation folder: the val split is a held-out subset of the
 training scenes, named as <group>/<scene>, e.g. close/waving_arms. The same
 names are removed from the train split, so the two never overlap.
@@ -26,12 +28,13 @@ def load_scene(scene_dir, group):
     # 按文件名排序取帧，不依赖固定位数（000000.png 或 0000000000.png 都可以）
     images = image_files(image_dir)
     timestamps = np.loadtxt(image_dir / 'timestamp.txt', ndmin=1)
-    if len(images) < 3:
-        raise ValueError(f'{scene_dir}: need at least 3 frames, found {len(images)}')
-    if (timestamps.ndim != 1 or len(timestamps) != len(images)
+    if (timestamps.ndim != 1 or len(timestamps) < 3
             or not np.isfinite(timestamps).all() or np.any(np.diff(timestamps) <= 0)):
-        raise ValueError(f'{scene_dir}: timestamp.txt must hold one increasing time per frame '
-                         f'({len(images)} frames, {timestamps.size} timestamps)')
+        raise ValueError(f'{scene_dir}: timestamp.txt must hold at least 3 increasing times')
+    if len(images) < len(timestamps):
+        raise ValueError(f'{scene_dir}: {len(images)} frames but {len(timestamps)} timestamps')
+    # 有些场景的图像比时间戳多：以 timestamp.txt 为准，多出的图像忽略
+    images = images[:len(timestamps)]
     events = sorted(event_dir.glob('*.npz'))
     if len(events) < len(images) - 1:
         raise ValueError(f'{scene_dir}: need one event file per frame interval '

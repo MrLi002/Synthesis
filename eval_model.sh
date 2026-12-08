@@ -4,12 +4,12 @@ set -euo pipefail
 # 用法: bash eval_model.sh <checkpoint> [结果名] [额外测试参数]
 #   默认保存到 eval/<数据集>/<YYYY-MM-DD HH-MM-SS>/skip=<skip>/。
 #   显式指定结果名时可续跑该目录，BAD_FRAMES=all 会在结果名后加 _nobad。
-#   bash eval_model.sh train/epoch29.pth
+#   bash eval_model.sh train/bsergb_repro_skipall/synthesis/epoch29.pth
 #   bash eval_model.sh train/sep_s2/synthesis/last.pth
 #   SAVE_PRED=0 bash eval_model.sh train/epoch29.pth
 #   BAD_FRAMES=none bash eval_model.sh train/epoch29.pth
 #   bash eval_model.sh train/epoch29.pth --data_root /path/1_TEST/basket_08
-
+#   D:\Users\cxc\Desktop\LJH\code\CBMNet-Large-Simple-feature-synthesis-improvements\train\bsergb_repro_skipall\synthesis
 # ================================ 配置区：在这里改 ================================
 dataset="bsergb"  # bsergb | gopro | hsergb（需先注册 HS-ERGB 数据集）
 data_root="/home/yuaobo/桌面/ljh/dataset/1_TEST"

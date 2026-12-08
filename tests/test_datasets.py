@@ -120,9 +120,19 @@ def test_hsergb_validation_needs_known_training_scenes(tmp_path):
         HSERGBDataset(root, split='train', skips=[1], val_scenes=['close/d'])   # 测试场景不能用作验证
     with pytest.raises(FileNotFoundError):
         HSERGBDataset(root/'close', split='test', skips=[1])
-    np.savetxt(root/'close'/'test'/'d'/'images_corrected'/'timestamp.txt', np.arange(5)*1000.0)
-    with pytest.raises(ValueError, match='timestamp'):
+    np.savetxt(root/'close'/'test'/'d'/'images_corrected'/'timestamp.txt', np.arange(7)*1000.0)
+    with pytest.raises(ValueError, match='timestamps'):   # 时间戳比图像多
         HSERGBDataset(root, split='test', skips=[1])
+
+
+def test_hsergb_ignores_images_beyond_timestamps(tmp_path):
+    root = hsergb_root(tmp_path)
+    images = root/'close'/'test'/'d'/'images_corrected'
+    Image.fromarray(np.zeros((32,40,3),np.uint8)).save(images/f'{6:010d}.png')   # 多出一张图像
+    test = HSERGBDataset(root, split='test', skips=[1])
+    scene = test.scenes[0]
+    assert len(scene.images) == 6 and scene.images[-1].name == f'{5:010d}.png'
+    assert test.coordinate_scale == 1.0
 
 
 def test_hsergb_get_dataset_passes_split_and_training_options(tmp_path):

@@ -27,12 +27,12 @@ S2_NET=(--synth_head blend --occ_cues --flow_aux)
 shared_args=(--skip_bad_frames train --skips 1 3 --voxel_bins 16 --crop_size 256 --batch_size 1 --num_worker 8)
 
 # 轮数和学习率；也可以在命令前用环境变量临时覆盖，例如 JOINT_EPOCHS=0 bash ...
-FLOW_EPOCHS="${FLOW_EPOCHS:-60}"
+FLOW_EPOCHS="${FLOW_EPOCHS:-100}"
 SYN_EPOCHS="${SYN_EPOCHS:-40}"
-JOINT_EPOCHS="${JOINT_EPOCHS:-10}"      # 0 = 不做联合微调
+JOINT_EPOCHS="${JOINT_EPOCHS:-20}"      # 0 = 不做联合微调
 FLOW_LR="${FLOW_LR:-1e-4}"
 SYN_LR="${SYN_LR:-1e-4}"
-JOINT_LR="${JOINT_LR:-1e-5}"
+JOINT_LR="${JOINT_LR:-4e-5}"
 # =================================================================================
 
 FLOW_WEIGHTS="${FLOW_WEIGHTS:-}"   # 设置后跳过第一阶段
@@ -123,5 +123,5 @@ if [ "$JOINT_EPOCHS" -gt 0 ]; then
   run_stage "$joint_dir" "$SYN_WEIGHTS" "${common[@]}" --stage joint --epoch "$JOINT_EPOCHS" --lr "$JOINT_LR"
   final="$joint_dir/last.pth"
 fi
-
+ 
 echo "Done. Final model: $final"
