@@ -20,6 +20,12 @@ def parser():
     p.add_argument('--epoch', type=int, default=20)
     p.add_argument('--lr', type=float, default=1e-4)
     p.add_argument('--eta_min', type=float, default=1e-7)
+    # 默认 None：不使用时与旧 checkpoint 的参数完全一致，旧脚本续训和阶段衔接检查不受影响
+    p.add_argument('--lr_period_epochs', type=int, default=None,
+                   help='Length of the cosine learning-rate curve in epochs; default is this run\'s --epoch')
+    p.add_argument('--epoch_offset', type=int, default=None,
+                   help='Epochs of a longer schedule already run before this one: shifts the position on the '
+                        'cosine curve and the per-epoch data randomness (e.g. 101 for a run that follows 101 flow epochs)')
     p.add_argument('--batch_size', type=int, default=1)
     p.add_argument('--save_dir', default='train/cbmnet_large')
     p.add_argument('--stage', choices=('two_stage','flow','synthesis','joint'), default='two_stage')
@@ -44,6 +50,20 @@ def stage_at(args, epoch):
     return ('flow' if epoch < args.flow_epochs else 'synthesis') if args.stage == 'two_stage' else args.stage
 
 
+def make_scheduler(optimizer, args, steps_per_epoch):
+    if args.lr_period_epochs is None and args.epoch_offset is None:
+        return torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epoch*steps_per_epoch, eta_min=args.eta_min)
+    # 取一条更长余弦曲线中的一段：曲线共 lr_period_epochs 轮，本次从第 epoch_offset 轮的位置开始，走 epoch 轮
+    period = (args.lr_period_epochs or args.epoch) * steps_per_epoch
+    offset = (args.epoch_offset or 0) * steps_per_epoch
+
+    def factor(step):
+        position = min(offset + step, period)
+        return (args.eta_min + 0.5*(args.lr - args.eta_min)*(1 + math.cos(math.pi*position/period))) / args.lr
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, factor)
+
+
 def train(args):
     if args.epoch < 1 or args.batch_size < 1 or args.save_every < 1 or args.val_every < 1:
         raise ValueError('epoch, batch_size, save_every and val_every must be positive')
@@ -51,6 +71,10 @@ def train(args):
         raise ValueError('Worker counts, strides and debug limits cannot be negative')
     if args.stage == 'two_stage' and not 0 < args.flow_epochs < args.epoch:
         raise ValueError('two_stage requires 0 < flow_epochs < epoch')
+    if args.lr <= 0 or (args.epoch_offset or 0) < 0 or (args.lr_period_epochs or 0) < 0:
+        raise ValueError('lr must be positive; epoch_offset and lr_period_epochs cannot be negative')
+    if (args.epoch_offset or 0) + args.epoch > (args.lr_period_epochs or args.epoch):
+        raise ValueError('epoch_offset + epoch must not exceed lr_period_epochs')
     if args.resume and args.weights_path:
         raise ValueError('Choose either --resume or --weights_path')
     if args.stage == 'synthesis' and not (args.weights_path or args.resume):
@@ -73,7 +97,7 @@ def train(args):
     model = MyModel(**network_config(args)).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, betas=(0.9,0.999))
     steps_per_epoch = min(len(loader), args.max_steps_per_epoch) if args.max_steps_per_epoch else len(loader)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epoch*steps_per_epoch, eta_min=args.eta_min)
+    scheduler = make_scheduler(optimizer, args, steps_per_epoch)
     use_amp = args.amp and device.type == 'cuda'
     scaler = torch.amp.GradScaler('cuda', enabled=use_amp)
     start_epoch, global_step, best_psnr = 0, 0, -math.inf
@@ -88,7 +112,7 @@ def train(args):
         previous = {'skip_bad_frames': 'none', **resume['args']}
         stable = ('dataset','data_root','stage','flow_epochs','batch_size','skips','crop_size','coordinate_scale',
                   'image_fps','time_origin','seed','all_train_targets','max_steps_per_epoch',
-                  'lr','eta_min','smoothness_weight','flow_loss_weight','grad_clip','amp','skip_bad_frames')
+                  'lr','eta_min','smoothness_weight','flow_loss_weight','grad_clip','amp','skip_bad_frames','lr_period_epochs','epoch_offset')
         for key in stable:
             if previous.get(key) != vars(args).get(key):
                 raise ValueError(f'Resume argument {key} differs; use --weights_path for a new experiment')
@@ -115,8 +139,9 @@ def train(args):
         stage = stage_at(args, epoch)
         model.set_stage(stage)
         model.train()
-        dataset.set_epoch(epoch)
-        generator.manual_seed(args.seed+epoch)
+        data_epoch = (args.epoch_offset or 0) + epoch   # 接续更长流程时，数据随机性也按全局轮次
+        dataset.set_epoch(data_epoch)
+        generator.manual_seed(args.seed+data_epoch)
         summed = 0.0
         bar = tqdm(total=steps_per_epoch, desc=f'Epoch {epoch}/{args.epoch-1} [{stage}]')
         for step, batch in enumerate(loader):
