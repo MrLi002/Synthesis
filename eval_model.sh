@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# 减少 CUDA 显存碎片，降低高分辨率推理时发生 OOM 的风险
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
 # 用法: bash eval_model.sh <checkpoint> [结果名] [额外测试参数]
 #   默认保存到 eval/<数据集>/<YYYY-MM-DD HH-MM-SS>/skip=<skip>/。
 #   显式指定结果名时可续跑该目录，BAD_FRAMES=all 会在结果名后加 _nobad。

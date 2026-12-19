@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 用法：bash re_train_model.sh [s2|base] [训练目录] [输出目录] [额外训练参数]
+# 优化 CUDA 显存分配，减少显存碎片
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
+# 设置 tqdm 进度条显示宽度
+export TQDM_NCOLS=140
+
+# 用法：bash train_model.sh [s2|base] [训练目录] [输出目录] [额外训练参数]
 # 默认 s2，三段依次为 Flow → Direct → Blend。base 的第三段继续训练 Direct，供对照。
 # 每段单独运行 train_model.py，余弦退火周期等于该段的轮数，数据轮次从 0 开始。
 # 同段重跑优先从 last.pth 恢复，跨段只加载模型权重。续训请保持参数和路径不变。
-#   DATASET=hsergb bash re_train_model.sh
-#   DATASET=gopro bash re_train_model.sh s2 "/home/yuaobo/桌面/ljh/dataset/GOPRO_Large_all"
-#   FLOW_EPOCHS=60 DIRECT_EPOCHS=20 SYN_EPOCHS=30 bash re_train_model.sh
-#   DATASET=hsergb FLOW_WEIGHTS=train/hsergb_3stage/flow/epoch23.pth bash re_train_model.sh
-#   DATASET=hsergb DIRECT_WEIGHTS=train/hsergb_3stage/direct/last.pth bash re_train_model.sh
+#   DATASET=hsergb bash train_model.sh
+
+#   chmod +x flow_speed.py
+#   DATASET=hsergb CBM_CORR=row CBM_WORKERS=8 PYTHON="$PWD/flow_speed.py" bash train_model.sh
+#   DATASET=bsergb CBM_CORR=row CBM_WORKERS=8 PYTHON="$PWD/flow_speed.py" bash train_model.sh
+#   DATASET=gopro  CBM_CORR=row CBM_WORKERS=8 PYTHON="$PWD/flow_speed.py" bash train_model.sh
+
 # 换初始化权重、换学习率计划或重新实验时，请用新的输出目录。
 
 # ================================ 配置区 ================================
@@ -43,7 +51,7 @@ extra_args=()   # 三段通用的额外参数，例如 (--amp)
 S2_NET=(--synth_head blend --occ_cues --flow_aux)
 
 # 每段独立设置轮数和学习率。ETA_MIN 指定公共下限，也可单独覆盖某段的下限。
-FLOW_EPOCHS="${FLOW_EPOCHS:-40}"
+FLOW_EPOCHS="${FLOW_EPOCHS:-50}"
 DIRECT_EPOCHS="${DIRECT_EPOCHS:-30}"
 SYN_EPOCHS="${SYN_EPOCHS:-30}"
 FLOW_LR="${FLOW_LR:-1e-4}"

@@ -1,5 +1,7 @@
 """OF-AF-style training entry point for CBMNet-Large only."""
 import argparse
+from contextlib import nullcontext
+# CBM Flow profiling v1
 from pathlib import Path
 import json
 import math
@@ -43,6 +45,9 @@ def parser():
     p.add_argument('--amp', action='store_true', help='Optional CUDA mixed precision; CPU uses float32')
     p.add_argument('--max_steps_per_epoch', type=int, default=0, help='Debug cap; 0 means complete epochs')
     p.add_argument('--max_eval_samples', type=int, default=0, help='Debug cap; 0 means full validation')
+    p.add_argument('--flow_corr', choices=('orig', 'row', 'full'), default='row')
+    p.add_argument('--flow_log_every', type=int, default=50)
+    p.add_argument('--flow_sync_each', action='store_true', help='Read loss on every step for comparison')
     return p
 
 
@@ -64,7 +69,9 @@ def make_scheduler(optimizer, args, steps_per_epoch):
     return torch.optim.lr_scheduler.LambdaLR(optimizer, factor)
 
 
-def train(args):
+def train(args, probe=None):
+    if not 1 <= args.flow_log_every <= 10000:
+        raise ValueError('--flow_log_every must be between 1 and 10000')
     if args.epoch < 1 or args.batch_size < 1 or args.save_every < 1 or args.val_every < 1:
         raise ValueError('epoch, batch_size, save_every and val_every must be positive')
     if args.num_worker < 0 or args.eval_stride < 0 or args.max_steps_per_epoch < 0 or args.max_eval_samples < 0:
@@ -142,36 +149,79 @@ def train(args):
         data_epoch = (args.epoch_offset or 0) + epoch   # 接续更长流程时，数据随机性也按全局轮次
         dataset.set_epoch(data_epoch)
         generator.manual_seed(args.seed+data_epoch)
+        # Only the standalone flow stage uses the performance flags.
+        flow_run = args.stage == 'flow'
+        every = args.flow_log_every if flow_run else 1
+        buffered = flow_run and not args.flow_sync_each and every > 1
+        corr = model.flownet.corr
+        corr.mode = args.flow_corr if flow_run else 'orig'
+        corr.trace = probe is not None and probe.profile
+        mark = torch.profiler.record_function if corr.trace else nullcontext
+        limit = steps_per_epoch
+        if probe is not None:
+            if not flow_run or probe.total > limit:
+                raise ValueError('要求独立 Flow 阶段，且预热步数加采样步数不超过每轮步数')
+            limit = probe.total
+        if flow_run:
+            print(f'Flow corr={corr.mode} | progress={every} | buffered_loss={buffered}', flush=True)
         summed = 0.0
-        bar = tqdm(total=steps_per_epoch, desc=f'Epoch {epoch}/{args.epoch-1} [{stage}]')
-        for step, batch in enumerate(loader):
-            batch = to_device(batch, device)
-            optimizer.zero_grad(set_to_none=True)
-            with torch.autocast(device_type=device.type, enabled=use_amp):
-                result = model(batch)
-                loss = batch['target'].new_zeros(())
-                if stage != 'synthesis':
-                    loss_f, _, _ = flow_loss(result['flow_out'], batch['image_input0'], batch['image_input1'], batch['target'], args.smoothness_weight)
-                    loss = loss + (args.flow_loss_weight if stage == 'joint' else 1.0)*loss_f
-                if stage != 'flow':
-                    loss = loss + image_loss(result['interp_out'], batch['target'])
-            if not torch.isfinite(loss):
-                raise FloatingPointError(f'Non-finite loss at epoch {epoch}, step {step}')
-            scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)
-            if args.grad_clip > 0:
-                # AMP 时溢出产生的 inf 梯度由 GradScaler 跳过该步，不能在这里报错
-                torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip, error_if_nonfinite=not use_amp)
-            scaler.step(optimizer)
-            scaler.update()
-            scheduler.step()
-            global_step += 1
-            summed += loss.item()
-            bar.set_postfix(loss=f'{summed/(step+1):.5f}', lr=f'{optimizer.param_groups[0]["lr"]:.2e}')
-            bar.update(1)
-            if step+1 >= steps_per_epoch:
-                break
-        bar.close()
+        pending = []
+        shown = 0
+        batches = iter(loader)
+        with tqdm(total=limit, desc=f'Epoch {epoch}/{args.epoch-1} [{stage}]') as bar:
+            for step in range(limit):
+                with mark('flow/data'):
+                    batch = next(batches)
+                with mark('flow/to_device'):
+                    batch = to_device(batch, device)
+                    optimizer.zero_grad(set_to_none=True)
+                with torch.autocast(device_type=device.type, enabled=use_amp):
+                    with mark('flow/forward'):
+                        result = model(batch)
+                    with mark('flow/loss'):
+                        loss = batch['target'].new_zeros(())
+                        if stage != 'synthesis':
+                            loss_f, _, _ = flow_loss(result['flow_out'], batch['image_input0'], batch['image_input1'], batch['target'], args.smoothness_weight)
+                            loss = loss + (args.flow_loss_weight if stage == 'joint' else 1.0)*loss_f
+                        if stage != 'flow':
+                            loss = loss + image_loss(result['interp_out'], batch['target'])
+                with mark('flow/finite_check'):
+                    if not torch.isfinite(loss):
+                        raise FloatingPointError(f'Non-finite loss at epoch {epoch}, step {step}')
+                with mark('flow/backward'):
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(optimizer)
+                with mark('flow/clip'):
+                    if args.grad_clip > 0:
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip, error_if_nonfinite=not use_amp)
+                with mark('flow/optimizer'):
+                    scaler.step(optimizer)
+                    scaler.update()
+                    scheduler.step()
+                    global_step += 1
+                done = step + 1
+                refresh = done % every == 0 or done == limit
+                with mark('flow/loss_readback'):
+                    if buffered:
+                        pending.append(loss.detach())
+                        if refresh:
+                            # One host transfer per block. Preserve Python's original sum order.
+                            for value in torch.stack(pending).tolist():
+                                summed += value
+                            pending.clear()
+                    else:
+                        summed += loss.item()
+                if refresh:
+                    with mark('flow/tqdm'):
+                        bar.set_postfix(loss=f'{summed/done:.5f}', lr=f'{optimizer.param_groups[0]["lr"]:.2e}',
+                                        refresh=(every == 1))
+                        bar.update(done - shown)
+                        shown = done
+                if probe is not None:
+                    probe.tick(done, summed, corr.modes_seen)
+        del batches
+        if probe is not None:
+            return  # No checkpoint or official log writes during a diagnostic.
         record = {'epoch':epoch, 'stage':stage, 'loss':summed/steps_per_epoch, 'global_step':global_step}
         improved = False
         if val_loader is not None and stage != 'flow' and (epoch+1) % args.val_every == 0:
